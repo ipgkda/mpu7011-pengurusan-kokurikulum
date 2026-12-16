@@ -1674,12 +1674,32 @@ function cetakBorangModerasi() {
             doc.setLineDashPattern([0.8, 0.8], 0); doc.line(sx + 18, ly + 1.5, sx + lw, ly + 1.5); doc.setLineDashPattern([], 0);
         });
         doc.setLineDashPattern([], 0);
-        doc.save(`LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.pdf`);
-        showToast('PDF berjaya disimpan.');
+        simpanFail(doc.output('blob'), `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.pdf`, 'PDF', '.pdf', 'application/pdf');
     } catch (err) {
         console.error('jsPDF gagal:', err);
         showToast('Ralat menjana PDF: ' + err.message, 'warn');
     }
+}
+
+/* Simpan fail: pengguna pilih lokasi melalui dialog "Simpan Sebagai". Tiada muat turun automatik. */
+function simpanFail(blob, namaFail, jenis, ext, mime) {
+    if (!window.showSaveFilePicker) {
+        return showToast('Pelayar ini tidak boleh memilih lokasi simpan. Sila guna Chrome atau Edge terkini.', 'warn');
+    }
+    // Dipanggil terus dari klik butang (tiada await sebelum ini) supaya dialog simpan dibenarkan
+    window.showSaveFilePicker({
+        suggestedName: namaFail,
+        types: [{ description: jenis, accept: { [mime]: [ext] } }]
+    }).then(async handle => {
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        showToast('Fail ' + jenis + ' berjaya disimpan.');
+    }).catch(err => {
+        if (err && err.name === 'AbortError') return showToast('Simpan dibatalkan.', 'warn');
+        console.error('Simpan gagal:', err);
+        showToast('Gagal menyimpan fail: ' + (err && err.message ? err.message : err), 'warn');
+    });
 }
 
 /* ====================== BORANG MODERASI: WORD & EXCEL (format sama dengan PT-04-02) ====================== */
@@ -1745,10 +1765,7 @@ table.fp { width:100%; border-collapse:collapse; font-size:8.5pt; margin-top:3pt
 <div class="sig">Tarikh</div><div class="line"></div></td></tr></table>
 </body></html>`;
     const blob = new Blob(['﻿' + html], { type: 'application/msword' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.doc`; document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    showToast('Fail Word berjaya dimuat turun.');
+    simpanFail(blob, `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.doc`, 'Word', '.doc', 'application/msword');
 }
 
 function muatTurunBorangXlsx() {
@@ -1777,8 +1794,9 @@ function muatTurunBorangXlsx() {
     ws['!cols'] = [{ wch: 5 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 32 }, { wch: 18 }, { wch: 24 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'LAM PT04-02');
-    XLSX.writeFile(wb, `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    showToast('Fail Excel berjaya dimuat turun.');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    simpanFail(blob, `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.xlsx`, 'Excel', '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 /* ====================== PENSYARAH: ANALISIS PENILAIAN RAKAN ====================== */
