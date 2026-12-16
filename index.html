@@ -1,5 +1,19 @@
 <!DOCTYPE html>
 <html lang="ms">
+<!--
+  FRONTEND PORTAL PENSYARAH MPU7011
+  VERSI   : V51.1
+  TARIKH  : 16/12/2026
+  PERUBAHAN V51.1 (Moderasi LAM-PT-04-02):
+   - Sampel moderasi ikut bilangan pensyarah penilai:
+       > 9 pensyarah  : 1 skrip setiap pensyarah
+       <= 9 pensyarah : 3 skrip setiap kelompok (maks 9)
+   - Kelompok ditunjuk sebagai Cemerlang / Sederhana / Lemah; disusun ikut kelompok
+   - Lajur Pensyarah Penilai ditambah pada jadual moderasi
+   - Butang "Cetak Borang Moderasi (PDF)" (lajur (a)-(g); (f) & (g) dikosongkan)
+  BACKEND  : GS.MPU7011 V51.0 (tidak diubah untuk perubahan ini)
+-->
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -460,11 +474,13 @@
             <div id="ltab-moderasi" style="display:none;">
                 <div class="academic-card p-6">
                     <h3 class="font-serif-title text-xl font-bold text-slate-800 mb-2">Modul Moderasi LAM-PT-04-02 (MPU7011)</h3>
-                    <p class="text-xs text-slate-500 mb-4">Sistem menukar markah 100m secara automatik ke skala peratusan (100%) untuk persampelan 13 skrip terlaras.</p>
-                    <button onclick="loadModeration()" class="btn-outline px-3 py-1.5 mb-4"><i class="fas fa-sync me-1"></i> Segarkan Sampel Moderasi</button>
+                    <p class="text-xs text-slate-500 mb-4">Sistem menukar markah 100m secara automatik ke skala peratusan (100%). Pensyarah &gt; 9 orang: 1 skrip setiap pensyarah. Pensyarah ≤ 9 orang: 3 skrip setiap kelompok (Cemerlang / Sederhana / Lemah).</p>
+                    <button onclick="loadModeration()" class="btn-outline px-3 py-1.5 mb-2"><i class="fas fa-sync me-1"></i> Segarkan Sampel Moderasi</button>
+                    <button onclick="cetakBorangModerasi()" class="btn-outline px-3 py-1.5 mb-2 ml-2 bg-indigo-50 text-indigo-700 border-indigo-200"><i class="fas fa-print me-1"></i> Cetak Borang Moderasi (PDF)</button>
+                    <div id="modInfo" class="text-xs text-slate-600 mb-4"></div>
                     <div class="overflow-x-auto border rounded-lg">
                         <table class="academic-table text-center">
-                            <thead><tr><th>Bil</th><th>Kategori</th><th>Nama Pelajar</th><th>Kelas</th><th>Markah Mentah (100)</th><th>% (100)</th><th>Gred</th></tr></thead>
+                            <thead><tr><th>Bil</th><th>Kelompok</th><th>Nama Pelajar</th><th>Kelas</th><th>Markah Mentah (100)</th><th>% (100)</th><th>Gred</th><th>Pensyarah Penilai</th></tr></thead>
                             <tbody id="moderationBody"></tbody>
                         </table>
                     </div>
@@ -1134,36 +1150,96 @@ function showLecTab(tab) {
 }
 
 function loadModeration() {
-    const N = 13;
+    const HAD_PENSYARAH_SATU_SKRIP = 9;   // Pensyarah > 9 orang: 1 skrip setiap pensyarah
+    const SAMPEL_SETIAP_KELOMPOK = 3;     // Pensyarah <= 9 orang: 3 skrip setiap kelompok
+    const KELOMPOK = ['tinggi', 'sederhana', 'rendah'];
+    const LABEL = {
+        tinggi:    { teks: 'Cemerlang', kelas: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+        sederhana: { teks: 'Sederhana', kelas: 'bg-amber-50 text-amber-700 border-amber-200' },
+        rendah:    { teks: 'Lemah',     kelas: 'bg-rose-50 text-rose-700 border-rose-200' }
+    };
+
     const graded = sData
         .filter(s => studentMarks(s).has)
-        .map(s => ({ nama: s.Nama_Pelajar, kelas: s.Kelas, markah: studentMarks(s).tot }))
+        .map(s => ({
+            noGiliran: s.No_Giliran || '',
+            nama: s.Nama_Pelajar,
+            kelas: s.Kelas,
+            markah: studentMarks(s).tot,
+            pensyarah: (s.Penilai || (s.markahSediaAda && s.markahSediaAda.penilai) || '').toString().trim() || '(tiada pensyarah)'
+        }))
         .sort((a, b) => b.markah - a.markah);
 
+    // Rawak tetap sepanjang hari (seed tarikh), sama seperti logik backend
+    const hari = new Date();
+    let seed = (hari.getFullYear() * 10000 + (hari.getMonth() + 1) * 100 + hari.getDate()) >>> 0 || 1;
+    const rand = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
+    const kocok = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+
+    // Kelompok mengikut kedudukan markah: sepertiga teratas = tinggi, tengah = sederhana, terbawah = rendah
     const n = graded.length;
-    let samples = [];
-    if (n <= N) {
-        const third = Math.ceil(n / 3);
-        samples = graded.map((s, i) => Object.assign({ kategori: i < third ? 'Tinggi' : (i >= n - Math.floor(n / 3) ? 'Rendah' : 'Sederhana') }, s));
+    const hadTinggi = Math.ceil(n / 3), hadSederhana = Math.ceil((2 * n) / 3);
+    graded.forEach((s, i) => { s.kelompok = i < hadTinggi ? 'tinggi' : (i < hadSederhana ? 'sederhana' : 'rendah'); });
+
+    const ikutPensyarah = {};
+    graded.forEach(s => { (ikutPensyarah[s.pensyarah] = ikutPensyarah[s.pensyarah] || []).push(s); });
+    const namaPensyarah = kocok(Object.keys(ikutPensyarah));
+
+    const samples = [];
+    const satuSkripSetiapPensyarah = namaPensyarah.length > HAD_PENSYARAH_SATU_SKRIP;
+    if (satuSkripSetiapPensyarah) {
+        // Mod A: 1 skrip setiap pensyarah; kelompok sasaran diputar (tinggi -> sederhana -> rendah)
+        const mula = Math.floor(rand() * KELOMPOK.length);
+        namaPensyarah.forEach((nama, i) => {
+            const sasaran = KELOMPOK[(i + mula) % KELOMPOK.length];
+            const susunan = [sasaran, ...KELOMPOK.filter(k => k !== sasaran)];
+            for (const k of susunan) {
+                const calon = ikutPensyarah[nama].filter(s => s.kelompok === k);
+                if (calon.length) { samples.push(calon[Math.floor(rand() * calon.length)]); break; }
+            }
+        });
     } else {
-        // 5 tertinggi, 4 pertengahan (sekitar median), 4 terendah
-        const midStart = Math.min(Math.max(5, Math.floor(n / 2) - 2), n - 8);
-        graded.slice(0, 5).forEach(s => samples.push(Object.assign({ kategori: 'Tinggi' }, s)));
-        graded.slice(midStart, midStart + 4).forEach(s => samples.push(Object.assign({ kategori: 'Sederhana' }, s)));
-        graded.slice(n - 4).forEach(s => samples.push(Object.assign({ kategori: 'Rendah' }, s)));
+        // Mod B: 3 skrip setiap kelompok, diagih bergilir antara pensyarah
+        KELOMPOK.forEach(k => {
+            const giliran = kocok(namaPensyarah.slice())
+                .map(nama => kocok(ikutPensyarah[nama].filter(s => s.kelompok === k)))
+                .filter(arr => arr.length);
+            let dapat = 0, ada = true;
+            while (dapat < SAMPEL_SETIAP_KELOMPOK && ada) {
+                ada = false;
+                for (const arr of giliran) {
+                    if (dapat >= SAMPEL_SETIAP_KELOMPOK) break;
+                    if (arr.length) { samples.push(arr.shift()); dapat++; ada = true; }
+                }
+            }
+        });
+    }
+
+    // Susun: Cemerlang -> Sederhana -> Lemah; dalam kelompok markah tertinggi dahulu
+    const URUTAN = { tinggi: 0, sederhana: 1, rendah: 2 };
+    samples.sort((a, b) => URUTAN[a.kelompok] - URUTAN[b.kelompok] || b.markah - a.markah);
+    window.__modSamples = samples;   // untuk borang cetakan
+
+    const bil = { tinggi: 0, sederhana: 0, rendah: 0 };
+    samples.forEach(s => { bil[s.kelompok]++; });
+    const info = document.getElementById('modInfo');
+    if (info) {
+        info.innerHTML = `Pensyarah: <b>${namaPensyarah.length}</b> orang · Kaedah: <b>${satuSkripSetiapPensyarah ? '1 skrip setiap pensyarah' : '3 skrip setiap kelompok'}</b> · ` +
+            KELOMPOK.map(k => `<span class="px-2 py-0.5 rounded border font-bold mr-1 ${LABEL[k].kelas}">${LABEL[k].teks}: ${bil[k]}</span>`).join('');
     }
 
     document.getElementById('moderationBody').innerHTML = samples.map((s, i) => `
         <tr>
             <td class="font-mono-score">${i+1}</td>
-            <td class="text-[10px] font-bold uppercase">${s.kategori}</td>
+            <td><span class="px-2 py-0.5 rounded border text-xs font-bold ${LABEL[s.kelompok].kelas}">${LABEL[s.kelompok].teks}</span></td>
             <td class="font-bold text-left">${esc(s.nama)}</td>
             <td>${esc(s.kelas)}</td>
             <td class="font-mono-score font-bold">${s.markah}</td>
             <td class="font-mono-score text-blue-700 font-bold">${s.markah.toFixed(1)}%</td>
             <td class="font-serif-title font-bold">${calcGred(s.markah)}</td>
+            <td class="text-xs font-bold text-slate-700">${esc(s.pensyarah)}</td>
         </tr>
-    `).join('') || `<tr><td colspan="7" class="p-4 text-slate-400">Tiada sampel moderasi. Markah pelajar belum direkodkan.</td></tr>`;
+    `).join('') || `<tr><td colspan="8" class="p-4 text-slate-400">Tiada sampel moderasi. Markah pelajar belum direkodkan.</td></tr>`;
 }
 
 /* Markah seorang pelajar mengikut tetapan HPP semasa */
@@ -1515,6 +1591,58 @@ function printClassRecord() {
                 <tr><td class="k">Kelas</td><td style="font-weight:700;">${esc(kelas || 'Semua Kelas')}</td><td class="k">Bil. Pelajar</td><td>${rows.length} (dinilai: ${graded})</td></tr>
             </table>
             <table class="p-table" style="font-size:9.5px;"><thead>${head}</thead><tbody>${body}</tbody></table>
+            <div class="p-foot">Dicetak pada ${todayStr()} melalui Portal Pemarkahan MPU7011</div>
+        </div>`);
+}
+
+/* ====================== BORANG MODERASI LAM-PT-04-02 (CETAK / PDF) ====================== */
+/* Lajur (a) diisi; (b)–(e) untuk penyelarasan manual; (f) dan (g) dikosongkan (dikira manual) */
+function cetakBorangModerasi() {
+    const rows = window.__modSamples || [];
+    if (!rows.length) return showToast('Tiada sampel moderasi untuk dicetak. Segarkan sampel dahulu.', 'warn');
+
+    const kelasSet = [...new Set(rows.map(r => (r.kelas || '').toString().trim()).filter(Boolean))].join(', ') || '-';
+    const pemeriksa = [...new Set(rows.map(r => r.pensyarah).filter(p => p && p !== '(tiada pensyarah)'))].join(' / ') || '-';
+    const f1 = v => (v === null || v === undefined || v === '') ? '' : Number(v).toFixed(1);
+
+    const head = `<tr>
+        <th class="c">Bil</th><th class="c">Angka Giliran</th>
+        <th class="c">(a)<br>Markah<br>Pemeriksa</th>
+        <th class="c">(b)<br>Markah Moderasi<br>Pusingan 1</th>
+        <th class="c">(c)<br>Perbezaan<br>(b)-(a)</th>
+        <th class="c">(d)<br>Markah Moderasi<br>Pusingan 2*</th>
+        <th class="c">(e)<br>Perbezaan<br>(d)-(a)</th>
+        <th class="c">(f)<br>Markah Penyelarasan</th>
+        <th class="c">(g)<br>Markah akhir</th>
+        <th style="text-align:left;">Nama Pelajar</th>
+        <th style="text-align:left;">Kelas</th>
+        <th style="text-align:left;">Pensyarah Penilai</th>
+    </tr>`;
+
+    const body = rows.map((r, i) => `<tr>
+        <td class="c">${i + 1}</td>
+        <td class="c">${esc(r.noGiliran || '')}</td>
+        <td class="c" style="font-weight:700;">${f1(r.markah)}</td>
+        <td class="c"></td><td class="c"></td><td class="c"></td><td class="c"></td>
+        <td class="c"></td><td class="c"></td>
+        <td style="text-align:left;">${esc(r.nama)}</td>
+        <td style="text-align:left;">${esc(r.kelas)}</td>
+        <td style="text-align:left;">${esc(r.pensyarah)}</td>
+    </tr>`).join('');
+
+    doPrint(`
+        <div>
+            ${printHeader('BORANG MODERASI PENTAKSIRAN BERTERUSAN (LAM-PT-04-02)')}
+            <table class="p-info">
+                <tr><td class="k">Kelas</td><td style="font-weight:700;">${esc(kelasSet)}</td><td class="k">Bil. Sampel</td><td>${rows.length}</td></tr>
+                <tr><td class="k">Pemeriksa</td><td colspan="3">${esc(pemeriksa)}</td></tr>
+            </table>
+            <table class="p-table" style="font-size:9px;"><thead>${head}</thead><tbody>${body}</tbody></table>
+            <p style="font-size:8.5px; font-style:italic;">*Diperlukan jika beza markah antara (b) dan (a) &gt;= 5</p>
+            <table class="p-table" style="margin-top:14px;">
+                <tr><th style="text-align:left;">Markah Penyelarasan Pemeriksa</th><th style="text-align:left;">Pengesahan Ketua Pemeriksa</th></tr>
+                <tr><td style="height:70px; vertical-align:top;">Pemeriksa / Markah Penyelarasan (+/-):</td><td style="vertical-align:top;">Tandatangan:<br><br>Nama:<br><br>Tarikh:</td></tr>
+            </table>
             <div class="p-foot">Dicetak pada ${todayStr()} melalui Portal Pemarkahan MPU7011</div>
         </div>`);
 }
