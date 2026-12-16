@@ -23,6 +23,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     
     <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -478,7 +479,9 @@
                     <h3 class="font-serif-title text-xl font-bold text-slate-800 mb-2">Modul Moderasi LAM-PT-04-02 (MPU7011)</h3>
                     <p class="text-xs text-slate-500 mb-4">Sistem menukar markah 100m secara automatik ke skala peratusan (100%). Pensyarah &gt; 9 orang: 1 skrip setiap pensyarah. Pensyarah ≤ 9 orang: 3 skrip setiap kelompok (Cemerlang / Sederhana / Lemah).</p>
                     <button onclick="loadModeration()" class="btn-outline px-3 py-1.5 mb-2"><i class="fas fa-sync me-1"></i> Segarkan Sampel Moderasi</button>
-                    <button onclick="cetakBorangModerasi()" class="btn-outline px-3 py-1.5 mb-2 ml-2 bg-indigo-50 text-indigo-700 border-indigo-200"><i class="fas fa-print me-1"></i> Cetak Borang Moderasi (PDF)</button>
+                    <button onclick="cetakBorangModerasi()" class="btn-outline px-3 py-1.5 mb-2 ml-2 bg-indigo-50 text-indigo-700 border-indigo-200"><i class="fas fa-print me-1"></i> Cetak / Simpan PDF</button>
+                    <button onclick="muatTurunBorangXlsx()" class="btn-outline px-3 py-1.5 mb-2 ml-2 bg-emerald-50 text-emerald-800 border-emerald-200"><i class="fas fa-file-excel me-1"></i> Muat Turun Excel</button>
+                    <button onclick="muatTurunBorangWord()" class="btn-outline px-3 py-1.5 mb-2 ml-2 bg-indigo-50 text-indigo-800 border-indigo-200"><i class="fas fa-file-word me-1"></i> Muat Turun Word</button>
                     <div id="modInfo" class="text-xs text-slate-600 mb-4"></div>
                     <div class="overflow-x-auto border rounded-lg">
                         <table class="academic-table text-center">
@@ -1677,6 +1680,105 @@ function cetakBorangModerasi() {
         console.error('jsPDF gagal:', err);
         showToast('Ralat menjana PDF: ' + err.message, 'warn');
     }
+}
+
+/* ====================== BORANG MODERASI: WORD & EXCEL (format sama dengan PT-04-02) ====================== */
+/* Hanya lajur (a) diisi; (b)–(g) kosong untuk penyelarasan manual */
+function bacaBorangMPU_() {
+    return (window.__modSamples || []).map((r, i) => ({
+        bil: i + 1, angkaGiliran: r.noGiliran || '', a: r.markah,
+        b: null, c: null, d: null, e: null, f: null, g: null,
+        nama: r.nama, kelas: r.kelas, pensyarah: r.pensyarah
+    }));
+}
+
+function muatTurunBorangWord() {
+    const rows = bacaBorangMPU_();
+    if (!rows.length) return showToast('Segarkan sampel moderasi dahulu.', 'warn');
+    const fmt = (v) => (v === null || v === undefined || v === '') ? '' : Number(v).toFixed(1);
+    const kelasSet = [...new Set(rows.map(r => (r.kelas || '').toString().trim()).filter(Boolean))].join(', ') || '-';
+    const pemeriksa = [...new Set(rows.map(r => r.pensyarah).filter(p => p && p !== '(tiada pensyarah)'))];
+    const tr = rows.map(r => `<tr>
+        <td class="c">${r.bil}.</td><td class="c">${esc(r.angkaGiliran) || '<b style="color:#c00">TIADA</b>'}</td>
+        <td class="c">${fmt(r.a)}</td><td class="c"></td><td class="c"></td><td class="c"></td><td class="c"></td><td class="c"></td><td class="c"></td></tr>`).join('');
+    const pemeriksaTr = (pemeriksa.length ? pemeriksa : ['-']).map(p => `<tr><td>${esc(p)}</td><td style="height:7mm"></td></tr>`).join('');
+    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8"><title>LAM-PT-04-02</title>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoOptimizeForBrowser/></w:WordDocument></xml><![endif]-->
+<style>
+@page { size:29.7cm 21cm; mso-page-orientation:landscape; margin:1.0cm; }
+body { font-family:Calibri,Arial,sans-serif; font-size:10pt; }
+h1 { font-family:"Times New Roman",serif; font-size:13pt; text-align:center; text-decoration:underline; margin:0 0 6pt 0; }
+.meta { font-size:9.5pt; line-height:1.5; } .meta b { display:inline-block; width:2.6cm; }
+table.b { width:100%; border-collapse:collapse; margin-top:6pt; font-size:8.5pt; }
+table.b th, table.b td { border:0.75pt solid #000; padding:2pt 3pt; vertical-align:middle; }
+table.b th { background:#e8eef7; font-weight:bold; text-align:center; }
+td.c { text-align:center; }
+.nota { font-size:8pt; font-style:italic; margin-top:3pt; }
+.foot { width:100%; margin-top:10pt; font-size:9pt; } .foot td { vertical-align:top; }
+.fbox { width:48%; border:0.75pt solid #000; padding:4pt; min-height:3.2cm; }
+table.fp { width:100%; border-collapse:collapse; font-size:8.5pt; margin-top:3pt; } table.fp th, table.fp td { border:0.75pt solid #000; padding:2pt; }
+.sig { margin-top:8pt; } .sig .line { border-bottom:0.75pt dotted #000; height:7mm; }
+</style></head><body>
+<h1>BORANG MODERASI PENTAKSIRAN BERTERUSAN</h1>
+<div class="meta">
+<div><b>IPG Kampus</b>: DARULAMAN</div>
+<div><b>Nama Kursus</b>: PENGURUSAN PERSATUAN &nbsp;&nbsp; <b style="width:auto">Permainan</b>: -</div>
+<div><b>Kod Kursus</b>: MPU7011 &nbsp;&nbsp; <b style="width:auto">Kelas</b>: ${esc(kelasSet)}</div>
+<div><b>Program</b>: PISMP &nbsp;&nbsp; <b style="width:auto">Semester/Tahun</b>: II / I</div>
+<div><b>Pemeriksa</b>: ${esc(pemeriksa.join(' / ') || '-')}</div>
+</div>
+<table class="b"><thead>
+<tr><th rowspan="4">Bil.</th><th rowspan="4">Angka Giliran</th><th>(a)</th><th>(b)</th><th>(c)</th><th>(d)</th><th>(e)</th><th>(f)</th><th>(g)</th></tr>
+<tr><th rowspan="3">Markah Pemeriksa</th><th>Markah Moderasi</th><th rowspan="3">Perbezaan markah</th><th>Markah Moderasi</th><th rowspan="3">Perbezaan markah</th><th rowspan="3">Markah Penyelarasan antara (c) dengan (e)</th><th rowspan="3">Markah akhir</th></tr>
+<tr><th>Pusingan 1</th><th>Pusingan 2 (Jika perlu)*</th></tr>
+<tr><th></th><th></th></tr>
+<tr><th></th><th></th><th></th><th></th><th>(b)-(a)</th><th></th><th>(d)-(a)</th><th></th><th>(a) atau (a+f) atau (a-f)</th></tr>
+</thead><tbody>${tr}</tbody></table>
+<div class="nota">&nbsp;&nbsp;&nbsp;*Diperlukan jika beza markah antara (b) dan (a) ≥ 5</div>
+<table class="foot"><tr><td class="fbox"><b>Markah Penyelarasan Pemeriksa</b>
+<table class="fp"><thead><tr><th>Pemeriksa</th><th>Markah Penyelarasan (+/-)</th></tr></thead><tbody>${pemeriksaTr}</tbody></table></td>
+<td style="width:4%"></td>
+<td class="fbox"><b>Pengesahan Ketua Pemeriksa</b>
+<div class="sig">Tandatangan</div><div class="line"></div>
+<div class="sig">Nama</div><div class="line"></div>
+<div class="sig">Tarikh</div><div class="line"></div></td></tr></table>
+</body></html>`;
+    const blob = new Blob(['﻿' + html], { type: 'application/msword' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.doc`; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    showToast('Fail Word berjaya dimuat turun.');
+}
+
+function muatTurunBorangXlsx() {
+    if (typeof XLSX === 'undefined') return showToast('Pustaka Excel belum dimuatkan. Semak sambungan internet.', 'warn');
+    const rows = bacaBorangMPU_();
+    if (!rows.length) return showToast('Segarkan sampel moderasi dahulu.', 'warn');
+    const aoa = [
+        ['BORANG MODERASI PENTAKSIRAN BERTERUSAN'],
+        ['IPG Kampus', 'DARULAMAN'],
+        ['Nama Kursus', 'PENGURUSAN PERSATUAN'],
+        ['Kod Kursus', 'MPU7011'],
+        ['Program', 'PISMP', '', '', '', '', '', 'Semester/Tahun', 'II / I'],
+        [],
+        ['Bil.', 'Angka Giliran', '(a) Markah Pemeriksa', '(b) Markah Moderasi Pusingan 1', '(c) Perbezaan markah (b)-(a)', '(d) Markah Moderasi Pusingan 2 (Jika perlu)*', '(e) Perbezaan markah (d)-(a)', '(f) Markah Penyelarasan antara (c) dengan (e)', '(g) Markah akhir (a) atau (a+f) atau (a-f)', 'Nama Pelajar', 'Kelas', 'Pensyarah Penilai'],
+        ...rows.map(r => [r.bil, r.angkaGiliran || '', r.a ?? '', r.b ?? '', r.c ?? '', r.d ?? '', r.e ?? '', r.f ?? '', r.g ?? '', r.nama, r.kelas, r.pensyarah]),
+        [],
+        ['*Diperlukan jika beza markah antara (b) dan (a) ≥ 5'],
+        [],
+        ['Markah Penyelarasan Pemeriksa', '', '', '', '', '', 'Pengesahan Ketua Pemeriksa', ''],
+        ['Pemeriksa', 'Markah Penyelarasan (+/-)', '', '', '', '', 'Tandatangan', ''],
+        ...([...new Set(rows.map(r => r.pensyarah).filter(p => p && p !== '(tiada pensyarah)'))].map(p => [p, '', '', '', '', '', '', ''])),
+        ['', '', '', '', '', '', 'Nama', ''],
+        ['', '', '', '', '', '', 'Tarikh', ''],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 5 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 32 }, { wch: 18 }, { wch: 24 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'LAM PT04-02');
+    XLSX.writeFile(wb, `LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast('Fail Excel berjaya dimuat turun.');
 }
 
 /* ====================== PENSYARAH: ANALISIS PENILAIAN RAKAN ====================== */
