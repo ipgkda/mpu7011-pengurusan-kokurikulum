@@ -21,6 +21,8 @@
     
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
     
     <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -1598,53 +1600,83 @@ function printClassRecord() {
 /* ====================== BORANG MODERASI LAM-PT-04-02 (CETAK / PDF) ====================== */
 /* Lajur (a) diisi; (b)–(e) untuk penyelarasan manual; (f) dan (g) dikosongkan (dikira manual) */
 function cetakBorangModerasi() {
-    const rows = window.__modSamples || [];
+    // Borang rasmi LAM-PT-04-02 (susun atur sama dengan portal PT-04-02). Hanya lajur (a) diisi.
+    const rows = (window.__modSamples || []).map((r, i) => ({
+        bil: i + 1, angkaGiliran: r.noGiliran || '', a: r.markah, kelas: r.kelas, pensyarah: r.pensyarah
+    }));
     if (!rows.length) return showToast('Tiada sampel moderasi untuk dicetak. Segarkan sampel dahulu.', 'warn');
+    if (!window.jspdf || !window.jspdf.jsPDF) return showToast('Pustaka PDF belum dimuatkan. Semak sambungan internet.', 'warn');
 
-    const kelasSet = [...new Set(rows.map(r => (r.kelas || '').toString().trim()).filter(Boolean))].join(', ') || '-';
-    const pemeriksa = [...new Set(rows.map(r => r.pensyarah).filter(p => p && p !== '(tiada pensyarah)'))].join(' / ') || '-';
-    const f1 = v => (v === null || v === undefined || v === '') ? '' : Number(v).toFixed(1);
+    try {
+        const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+        const W = doc.internal.pageSize.getWidth();
+        const fmt = (v) => (v === null || v === undefined || v === '') ? '' : Number(v).toFixed(1);
+        const kelasSet = [...new Set(rows.map(r => (r.kelas || '').toString().trim()).filter(Boolean))].join(', ');
+        const pemeriksaList = [...new Set(rows.map(r => r.pensyarah).filter(p => p && p !== '(tiada pensyarah)'))];
+        const pemeriksa = pemeriksaList.join(' / ') || '-';
 
-    const head = `<tr>
-        <th class="c">Bil</th><th class="c">Angka Giliran</th>
-        <th class="c">(a)<br>Markah<br>Pemeriksa</th>
-        <th class="c">(b)<br>Markah Moderasi<br>Pusingan 1</th>
-        <th class="c">(c)<br>Perbezaan<br>(b)-(a)</th>
-        <th class="c">(d)<br>Markah Moderasi<br>Pusingan 2*</th>
-        <th class="c">(e)<br>Perbezaan<br>(d)-(a)</th>
-        <th class="c">(f)<br>Markah Penyelarasan</th>
-        <th class="c">(g)<br>Markah akhir</th>
-        <th style="text-align:left;">Nama Pelajar</th>
-        <th style="text-align:left;">Kelas</th>
-        <th style="text-align:left;">Pensyarah Penilai</th>
-    </tr>`;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+        doc.text('BORANG MODERASI PENTAKSIRAN BERTERUSAN', W / 2, 12, { align: 'center' });
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+        let y = 18;
+        const meta = [
+            ['IPG Kampus', ': DARULAMAN', 'Semester/Tahun', ': II / I'],
+            ['Nama Kursus', ': PENGURUSAN PERSATUAN', 'Permainan', ': -'],
+            ['Kod Kursus', ': MPU7011', 'Kelas', ': ' + (kelasSet || '-')],
+            ['Program', ': PISMP', 'Pemeriksa', ': ' + pemeriksa],
+        ];
+        meta.forEach(m => { doc.text(m[0], 10, y); doc.text(m[1], 40, y); doc.text(m[2], 110, y); doc.text(m[3], 140, y); y += 4; });
+        y += 2;
 
-    const body = rows.map((r, i) => `<tr>
-        <td class="c">${i + 1}</td>
-        <td class="c">${esc(r.noGiliran || '')}</td>
-        <td class="c" style="font-weight:700;">${f1(r.markah)}</td>
-        <td class="c"></td><td class="c"></td><td class="c"></td><td class="c"></td>
-        <td class="c"></td><td class="c"></td>
-        <td style="text-align:left;">${esc(r.nama)}</td>
-        <td style="text-align:left;">${esc(r.kelas)}</td>
-        <td style="text-align:left;">${esc(r.pensyarah)}</td>
-    </tr>`).join('');
+        doc.autoTable({
+            startY: y,
+            head: [['Bil.', 'Angka Giliran', '(a)\nMarkah\nPemeriksa', '(b)\nMarkah Moderasi\nPusingan 1', '(c)\nPerbezaan\nmarkah (b)-(a)', '(d)\nMarkah Moderasi\nPusingan 2 (Jika perlu)*', '(e)\nPerbezaan\nmarkah (d)-(a)', '(f)\nMarkah Penyelarasan\nantara (c) dengan (e)', '(g)\nMarkah akhir\n(a) atau (a+f) atau (a-f)']],
+            body: rows.map(r => [r.bil, r.angkaGiliran || '-', fmt(r.a), '', '', '', '', '', '']),
+            theme: 'grid',
+            styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 1.6, halign: 'center', valign: 'middle', lineColor: [0, 0, 0], lineWidth: 0.2, textColor: [0, 0, 0] },
+            headStyles: { fillColor: [232, 238, 247], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
+            columnStyles: { 0: { cellWidth: 11 }, 1: { cellWidth: 30 }, 7: { cellWidth: 22 } },
+        });
+        y = doc.lastAutoTable.finalY + 3;
+        doc.setFontSize(7.5); doc.setFont('helvetica', 'italic');
+        doc.text('  *Diperlukan jika beza markah antara (b) dan (a) >= 5', 10, y);
+        y += 7;
 
-    doPrint(`
-        <div>
-            ${printHeader('BORANG MODERASI PENTAKSIRAN BERTERUSAN (LAM-PT-04-02)')}
-            <table class="p-info">
-                <tr><td class="k">Kelas</td><td style="font-weight:700;">${esc(kelasSet)}</td><td class="k">Bil. Sampel</td><td>${rows.length}</td></tr>
-                <tr><td class="k">Pemeriksa</td><td colspan="3">${esc(pemeriksa)}</td></tr>
-            </table>
-            <table class="p-table" style="font-size:9px;"><thead>${head}</thead><tbody>${body}</tbody></table>
-            <p style="font-size:8.5px; font-style:italic;">*Diperlukan jika beza markah antara (b) dan (a) &gt;= 5</p>
-            <table class="p-table" style="margin-top:14px;">
-                <tr><th style="text-align:left;">Markah Penyelarasan Pemeriksa</th><th style="text-align:left;">Pengesahan Ketua Pemeriksa</th></tr>
-                <tr><td style="height:70px; vertical-align:top;">Pemeriksa / Markah Penyelarasan (+/-):</td><td style="vertical-align:top;">Tandatangan:<br><br>Nama:<br><br>Tarikh:</td></tr>
-            </table>
-            <div class="p-foot">Dicetak pada ${todayStr()} melalui Portal Pemarkahan MPU7011</div>
-        </div>`);
+        // Dua kotak bawah: Markah Penyelarasan Pemeriksa | Pengesahan Ketua Pemeriksa
+        const tinggiKotak = 38;
+        const kotakKiri = { x: 10, y, w: 100 }, kotakKanan = { x: 115, y, w: W - 115 - 10 };
+        doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.3);
+        doc.rect(kotakKiri.x, kotakKiri.y, kotakKiri.w, tinggiKotak);
+        doc.rect(kotakKanan.x, kotakKanan.y, kotakKanan.w, tinggiKotak);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
+        doc.text('Markah Penyelarasan Pemeriksa', kotakKiri.x + 2, kotakKiri.y + 4.5);
+        doc.text('Pengesahan Ketua Pemeriksa', kotakKanan.x + 2, kotakKanan.y + 4.5);
+        const tx = kotakKiri.x + 2, ty = kotakKiri.y + 7, tw = kotakKiri.w - 4, cw = tw / 2, rh = 6;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+        doc.rect(tx, ty, cw, rh); doc.rect(tx + cw, ty, cw, rh);
+        doc.setFont('helvetica', 'bold');
+        doc.text('Pemeriksa', tx + cw / 2, ty + 4, { align: 'center' });
+        doc.text('Markah Penyelarasan (+/-)', tx + cw * 1.5, ty + 4, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        const senaraiP = pemeriksaList.length ? pemeriksaList : ['-'];
+        senaraiP.slice(0, 4).forEach((pn, k) => {
+            const ry = ty + rh * (k + 1);
+            doc.rect(tx, ry, cw, rh); doc.rect(tx + cw, ry, cw, rh);
+            doc.text(pn, tx + 2, ry + 4);
+        });
+        const sx = kotakKanan.x + 4, sy = kotakKanan.y + 10, lw = kotakKanan.w - 8;
+        ['Tandatangan', 'Nama', 'Tarikh'].forEach((lbl, k) => {
+            const ly = sy + k * 9;
+            doc.setFont('helvetica', 'normal'); doc.text(lbl, sx, ly);
+            doc.setLineDashPattern([0.8, 0.8], 0); doc.line(sx + 18, ly + 1.5, sx + lw, ly + 1.5); doc.setLineDashPattern([], 0);
+        });
+        doc.setLineDashPattern([], 0);
+        doc.save(`LAM-PT-04-02_Moderasi_${new Date().toISOString().slice(0, 10)}.pdf`);
+        showToast('PDF berjaya disimpan.');
+    } catch (err) {
+        console.error('jsPDF gagal:', err);
+        showToast('Ralat menjana PDF: ' + err.message, 'warn');
+    }
 }
 
 /* ====================== PENSYARAH: ANALISIS PENILAIAN RAKAN ====================== */
